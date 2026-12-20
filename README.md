@@ -1,117 +1,76 @@
-# AWS Cloud Monitoring Infrastructure: Centralized Zabbix Deployment
+# AWS Zabbix Monitoring Infrastructure
 
-This project implements an enterprise-grade cloud observability and infrastructure
-monitoring platform on Amazon Web Services (AWS). It establishes a containerized
-Zabbix server stack orchestrating metric ingestion across a hybrid cloud fleet
-of Ubuntu Linux and Windows Server EC2 instances.
+Centralized Zabbix 6.4 monitoring deployed on Amazon Web Services (AWS). A single Ubuntu EC2 host runs the Zabbix server, Apache web frontend, and MySQL 8.0 database in Docker Compose, collecting telemetry from Ubuntu Linux and Windows Server EC2 nodes inside a dedicated `10.0.0.0/16` VPC (`us-east-1`).
 
----
-
-## Technical Architecture
+## Topology
 
 ```text
-+-------------------------------------------------------------------------------+
-|                            Amazon Web Services (AWS)                          |
-|                                                                               |
-|   Custom Virtual Private Cloud (VPC: 10.0.0.0/16)                             |
-|                                                                               |
-|   +---------------------------------------+                                   |
-|   |         Monitoring Host (EC2)         |                                   |
-|   |   Docker Compose Microservices        |                                   |
-|   |   - Zabbix Web Frontend (Port 80)     |<================== Web Admin      |
-|   |   - Zabbix Server Core (Port 10051)   |                    (Port 80/HTTP) |
-|   |   - MySQL Database (Persistent Volume)|                                   |
-|   +---------------------------------------+                                   |
-|                       ^                   ^                                   |
-|                       | (Telemetry Push/  |                                   |
-|                       |  Pull: 10050/10051)                                   |
-|                       |                   |                                   |
-|   +-------------------+---+           +---+-------------------+               |
-|   |  Target Linux Node    |           |  Target Windows Node  |               |
-|   |  - AWS EC2 (Ubuntu)   |           |  - AWS EC2 (Win 2022) |               |
-|   |  - Zabbix Agent (Deb) |           |  - Zabbix Agent (MSI) |               |
-|   |  - System Health Dals |           |  - Perfmon Telemetry  |               |
-|   +-----------------------+           +-----------------------+               |
-+-------------------------------------------------------------------------------+
+AWS VPC (10.0.0.0/16, us-east-1)
+│
+├── Monitoring Host (Ubuntu EC2, Docker Compose)
+│     ├── zabbix-web     (zabbix/zabbix-web-apache-mysql:ubuntu-6.4-latest, :80 -> 8080, :443 -> 8443)
+│     ├── zabbix-server  (zabbix/zabbix-server-mysql:ubuntu-6.4-latest, :10051)
+│     └── zabbix-db      (mysql:8.0, volume ./zbx_db_data)
+│               ^                    ^
+│               │ TCP 10050 / 10051  │ TCP 10050 / 10051
+│               │                    │
+├── Linux Target (Ubuntu 22.04 EC2, zabbix-agent)
+└── Windows Target (Windows Server EC2, zabbix-agent)
 ```
 
----
+AWS Security Groups restrict agent traffic to TCP ports `10050` (server-to-agent passive checks) and `10051` (agent-to-server active checks), while exposing HTTP/HTTPS (`80`/`443`) for the web console.
 
-## Key Features
+## Repository Contents
 
-- **Single-Pane Observability:** Centralized dashboard tracking CPU utilization, physical memory pressure, disk I/O latency, and interface throughput across hybrid nodes.
-- **Containerized Core:** Microservices-based deployment utilizing Docker Compose, ensuring isolated database volumes and reproducible provisioning.
-- **Hybrid Platform Agents:** Shell automation for Ubuntu Linux instances and MSI service scripts for Windows Server telemetry collection.
-- **VPC Security & Ingress Filtering:** Hardened AWS Security Groups restricting agent-server traffic to internal subnet ports (10050/10051).
-- **Proactive Threshold Alerts:** Preconfigured trigger matrices for proactive incident detection before service degradation occurs.
+| Directory | Contents |
+| :--- | :--- |
+| [zabbix-server/](zabbix-server/README.md) | `docker-compose.yml` and split environment files (`.env_db_mysql`, `.env_srv`, `.env_web`) |
+| [agents/](agents/README.md) | `linux/install_agent.sh`, `linux/zabbix_agentd.conf`, and `windows/zabbix_agentd.conf` |
+| [architecture/](architecture/README.md) | VPC topology diagram, security group matrix, and AWS console screenshots |
+| [report/](report/README.md) | Final report ([PDF](report/Cloud_Monitoring_Report_Fellah_Youssef.pdf)) and LaTeX source (`report/sources/main.tex`) |
 
----
+## Deploying the Stack
 
-## Project Structure
+### 1. Start the Zabbix Server on EC2
 
-```text
-aws-zabbix-monitoring/
-├── README.md                          # Technical specification and architecture guide
-├── zabbix-server/                     # Docker orchestration manifests
-│   ├── docker-compose.yml             # Zabbix Server, Web Frontend, and MySQL services
-│   └── .env.example                   # Environment configuration template
-├── agents/                            # Automated agent deployment scripts
-│   ├── linux-agent/                   # Ubuntu systemd installation and configuration
-│   └── windows-agent/                 # Windows Server configuration manifests
-├── architecture/                      # Network topology diagrams and security matrices
-└── report/                            # Comprehensive architectural audit and verification report
+Prerequisites: an Ubuntu EC2 instance with Docker and Docker Compose installed, and Security Group rules allowing ports `80`, `443`, and `10051`.
+
+```bash
+ssh -i key.pem ubuntu@<MONITORING_EC2_IP>
+git clone git@github.com:ind4x/aws-zabbix-monitoring.git
+cd aws-zabbix-monitoring/zabbix-server
+docker compose up -d
+docker ps
 ```
 
----
+Review and update the credentials in `.env_db_mysql`, `.env_srv`, and `.env_web` before exposing the instance.
 
-## Deployment & Setup
+### 2. Enroll Target Nodes
 
-### Prerequisites
-- AWS Account with EC2, VPC, and Security Group provisioning permissions
-- Target EC2 host with Docker Engine and Docker Compose installed
+**Ubuntu 22.04:** copy and run `agents/linux/install_agent.sh`, which installs the Zabbix 6.4 repository and `zabbix-agent` package and enables the `systemd` service:
 
-### 1. Launch Central Monitoring Server
-1. SSH into the designated monitoring EC2 instance:
-   ```bash
-   ssh -i key.pem ubuntu@<MONITORING_EC2_IP>
-   ```
-2. Clone the repository and initialize the stack:
-   ```bash
-   git clone git@github.com:ind4x/aws-zabbix-monitoring.git
-   cd aws-zabbix-monitoring/zabbix-server
-   docker compose up -d
-   ```
+```bash
+chmod +x agents/linux/install_agent.sh
+sudo ./agents/linux/install_agent.sh
+```
 
-### 2. Provision Target Agents
-- **Ubuntu Nodes:** Run `agents/linux-agent/install-agent.sh <MONITORING_SERVER_IP>`
-- **Windows Nodes:** Install the Zabbix Agent MSI and specify the Server IP in `zabbix_agentd.conf`.
+Then update `/etc/zabbix/zabbix_agentd.conf` (using `agents/linux/zabbix_agentd.conf` as reference) with `Server=<ZABBIX_SERVER_IP>`, `ServerActive=<ZABBIX_SERVER_IP>`, and `Hostname=<NODE_NAME>`, and restart `zabbix-agent`.
 
----
+**Windows Server:** install the Zabbix Agent MSI, apply `agents/windows/zabbix_agentd.conf` with the monitoring server's IP and host name, and allow inbound TCP port `10050` in the Windows firewall and AWS Security Group.
 
-## Access & Governance
+## Web Console Access
 
-The monitoring interface is reachable via the public or internal DNS of the monitoring EC2 instance:
-- **URL:** `http://<EC2_PUBLIC_IP>`
-- **Initial Credentials:** `Admin` / `zabbix` (enforce password change upon initialization)
-
----
-
-## Technology Stack
-
-- **Cloud Platform:** Amazon Web Services (EC2, VPC, Security Groups, Elastic IPs)
-- **Monitoring Platform:** Zabbix (Server, Agent, Web Interface)
-- **Containerization:** Docker, Docker Compose
-- **Database:** MySQL Server 8.0
-- **Operating Systems:** Ubuntu Linux, Microsoft Windows Server 2022
-
----
+- **URL:** `http://<MONITORING_EC2_PUBLIC_IP>`
+- **Default credentials:** `Admin` / `zabbix` (change immediately after first login)
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
+MIT. See [LICENSE](LICENSE).
 
 ## Author
 
-- **Author:** Youssef Fellah ([ind4x_](https://github.com/ind4x))
+Youssef Fellah ([ind4x](https://github.com/ind4x))
+
+## Collaborators
+
+This is a solo repository with no other collaborators. Issues and pull requests are welcome.
