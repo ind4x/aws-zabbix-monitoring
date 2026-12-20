@@ -1,71 +1,49 @@
-# Zabbix monitoring agents
+# Zabbix Monitoring Agents
 
-Bottom Line Up Front: This directory contains the automation scripts and
-configuration files required to provision and connect target AWS EC2 instances
-(Linux and Windows) to the central Zabbix monitoring server.
+Configuration files and setup tooling for connecting target Linux and Windows AWS EC2 instances to the central Zabbix 6.4 server.
 
-## Overview
+## Directory Layout
 
-The scripts provided here automate the installation of the Zabbix Agent,
-configure the `zabbix_agentd.conf` file to point to the central server's IP
-address, and ensure the service is enabled to start on boot.
+- [`linux/install_agent.sh`](linux/install_agent.sh): Bash script that adds the Zabbix 6.4 repository for Ubuntu 22.04, installs `zabbix-agent`, and enables the service.
+- [`linux/zabbix_agentd.conf`](linux/zabbix_agentd.conf): Agent configuration excerpt for Ubuntu (`Hostname=Client-Linux`, port `10050`).
+- [`windows/zabbix_agentd.conf`](windows/zabbix_agentd.conf): Agent configuration excerpt for Windows Server 2022 (`Hostname=Client-Windows`, port `10050`).
 
----
+## Linux Setup (Ubuntu 22.04)
 
-## Linux client (Ubuntu)
+Copy the installation script to the target EC2 instance and run it with root privileges:
 
-### Deployment and installation
+```bash
+scp -i /path/to/your/aws-key.pem linux/install_agent.sh ubuntu@<TARGET_EC2_PUBLIC_IP>:/home/ubuntu/
+ssh -i /path/to/your/aws-key.pem ubuntu@<TARGET_EC2_PUBLIC_IP>
+chmod +x install_agent.sh
+sudo ./install_agent.sh
+```
 
-1.  **Transfer the deployment script**: From your local terminal, use `scp` to
-    push the installation script to your target Ubuntu instance:
-    ```bash
-    scp -i /path/to/your/aws-key.pem install_agent.sh ubuntu@<TARGET_EC2_PUBLIC_IP>:/home/ubuntu/
-    ```
+Update `/etc/zabbix/zabbix_agentd.conf` (or copy the settings from [`linux/zabbix_agentd.conf`](linux/zabbix_agentd.conf)) to match your Zabbix server's private IP and host name:
 
-2.  **Execute the script**: SSH into the target machine, make the script
-    executable, and run it with root privileges:
-    ```bash
-    ssh -i /path/to/your/aws-key.pem ubuntu@<TARGET_EC2_PUBLIC_IP>
-    chmod +x install_agent.sh
-    sudo ./install_agent.sh
-    ```
+```ini
+Server=<ZABBIX_SERVER_PRIVATE_IP>
+ServerActive=<ZABBIX_SERVER_PRIVATE_IP>
+Hostname=Client-Linux
+ListenPort=10050
+```
 
-3.  **Configuration details**: The script will automatically prompt for the
-    Zabbix Server IP and the Hostname of the current machine to inject them into
-    `/etc/zabbix/zabbix_agentd.conf`.
+Restart the service after editing:
 
----
+```bash
+sudo systemctl restart zabbix-agent
+```
 
-## Windows client (Windows Server)
+## Windows Setup (Windows Server 2022)
 
-### Deployment and installation
+1. Install the Zabbix Agent on the target Windows Server instance.
+2. Apply the parameters from [`windows/zabbix_agentd.conf`](windows/zabbix_agentd.conf) (`Server`, `ServerActive`, `Hostname=Client-Windows`, `ListenPort=10050`) to your agent configuration file, updating the IP to your Zabbix server's private address.
+3. Ensure inbound TCP port `10050` is allowed in Windows Firewall and the AWS Security Group, then restart the Zabbix Agent service.
 
-1.  **Transfer configuration files**: Connect to the Windows Server EC2 instance
-    via RDP. Transfer the provided Windows agent archive and configuration
-    script.
+## Verification
 
-2.  **Execution**: Open PowerShell as an Administrator and execute the
-    deployment script:
-    ```powershell
-    Set-ExecutionPolicy Bypass -Scope Process -Force
-    .\install_agent.ps1
-    ```
+If the server cannot poll an agent:
 
-3.  **Configuration details**: The PowerShell script installs the Zabbix Agent
-    as a Windows Service, opens the required firewall port (10050), and
-    configures the `Server` and `Hostname` parameters in
-    `C:\zabbix\zabbix_agentd.conf`.
-
----
-
-## Troubleshooting
-
-If the central server cannot reach an agent, verify the following:
-
-*   **AWS security groups**: Ensure port 10050 (TCP) is open for inbound traffic
-    from the Zabbix Server's IP.
-*   **Service status (Linux)**: `systemctl status zabbix-agent`
-*   **Service status (Windows)**: `Get-Service 'Zabbix Agent'`
-
-Authored by Youssef Fellah.
-Developed for the Engineering Cycle - Mundiapolis University.
+- **AWS Security Group**: Confirm inbound TCP port `10050` is allowed from the Zabbix server.
+- **Linux service**: `systemctl status zabbix-agent`
+- **Windows service**: `Get-Service 'Zabbix Agent'`

@@ -1,62 +1,39 @@
-# Cloud architecture and network design
+# Cloud Architecture and Network Design
 
-Bottom Line Up Front: This directory documents the cloud infrastructure deployed
-on Amazon Web Services (AWS) for the centralized monitoring project. It details
-the network topology, security configurations, and compute resource
-provisioning.
+AWS infrastructure documentation for the centralized Zabbix monitoring deployment, covering the VPC layout, security group rules, and EC2 instance sizing.
 
-## Network topology (VPC)
+## VPC Topology
 
-The infrastructure is built upon a single, unified Virtual Private Cloud (VPC)
-configured to securely host both the central monitoring server and the target
-agents.
+All monitoring components run inside a single AWS Virtual Private Cloud:
 
-### Technical details
+- **VPC name**: `Fellah-Youssef-VPC-Projet-Zabbix`
+- **CIDR block**: `10.0.0.0/16`
+- **Subnet type**: Public (enables direct administrative access and package downloads during provisioning)
+- **Region**: `us-east-1` (N. Virginia)
 
-*   **VPC name**: `Fellah-Youssef-VPC-Projet-Zabbix`
-*   **CIDR block**: `10.0.0.0/16`
-*   **Subnet type**: Public (configured to facilitate direct access and package
-    downloads during provisioning).
-*   **Availability zone**: `us-east-1` (N. Virginia)
+## Security Group Rules
 
----
+Inbound traffic is filtered at the instance level:
 
-## Security (security groups)
-
-Strict security groups have been implemented at the instance level to filter
-inbound network traffic, ensuring a secure communication channel between the
-agents and the central server while allowing administrative access.
-
-### Allowed traffic matrix
-
-| Protocol | Port | Source | Description |
+| Protocol | Port | Source | Purpose |
 | --- | --- | --- | --- |
-| **TCP** | 80 / 443 | Web (Any) | Zabbix Web Interface (HTTP/HTTPS) |
-| **TCP** | 10050 | VPC / Any | Zabbix Agent (Passive polling) |
-| **TCP** | 10051 | VPC / Any | Zabbix Server / Traps (Active polling) |
-| **TCP** | 22 | Admin IP | SSH Administration (Linux) |
-| **TCP** | 3389 | Admin IP | RDP Administration (Windows) |
+| TCP | 80 / 443 | Any | Zabbix Web Interface (HTTP/HTTPS) |
+| TCP | 10050 | VPC / Any | Zabbix Agent (passive checks) |
+| TCP | 10051 | VPC / Any | Zabbix Server / Traps (active checks) |
+| TCP | 22 | Admin IP | SSH access (Linux instances) |
+| TCP | 3389 | Admin IP | RDP access (Windows instance) |
 
----
+## EC2 Instances
 
-## Compute resources (EC2)
+| Role | Instance Type | OS / Workload |
+| --- | --- | --- |
+| Zabbix Server | `t2.medium` | Ubuntu hosting Docker and the Zabbix stack (Server, Web UI, MySQL) |
+| Linux Client | `t3.micro` | Ubuntu 22.04 running `zabbix-agent` |
+| Windows Client | `t3.medium` | Windows Server 2022 running the Zabbix Windows agent |
 
-The computing fleet consists of three specific instances, sized according to
-performance and budgetary requirements:
+## Diagrams and Screenshots
 
-1.  **Zabbix server** (`t2.medium`): Core instance hosting the Docker engine
-    and the complete Zabbix stack (Server, Web GUI, database).
-2.  **Linux client** (`t3.micro`): Target Ubuntu machine equipped with the
-    Zabbix agent.
-3.  **Windows client** (`t3.medium`): Target Windows Server 2022 machine
-    equipped with the Zabbix agent.
-
----
-
-## Visual documentation
-
-*   [Architecture diagram](security-schema.png)
-*   [Infrastructure screenshots](screenshots/)
-
-Authored by Youssef Fellah.
-Developed for the Engineering Cycle - Mundiapolis University.
+- [`security-schema.png`](security-schema.png): Network and security group diagram.
+- [`screenshots/aws_ec2_instances.png`](screenshots/aws_ec2_instances.png): Provisioned EC2 instances.
+- [`screenshots/config_security_groups.png`](screenshots/config_security_groups.png): Security group configuration.
+- [`screenshots/schema_vpc_topology.png.png`](screenshots/schema_vpc_topology.png.png): VPC topology view.

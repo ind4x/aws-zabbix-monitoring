@@ -1,64 +1,43 @@
-# Zabbix server infrastructure (Docker)
+# Zabbix Server Stack (Docker)
 
-Bottom Line Up Front: This directory contains the complete Docker Compose
-configuration required to deploy a production-ready Zabbix monitoring stack.
-Containerization ensures environmental parity, rapid deployment, and isolated
-dependency management on AWS instances.
+Docker Compose configuration for running the central Zabbix 6.4 monitoring server, Apache web frontend, and MySQL 8.0 database on an AWS EC2 instance.
 
-## Included services
+## Services
 
-The stack is composed of three primary microservices working in orchestration:
+Defined in [`docker-compose.yml`](docker-compose.yml):
 
-*   **`zabbix-server`**: The central processing engine of the monitoring system.
-*   **`zabbix-web`**: The graphical user interface (powered by Nginx).
-*   **`zabbix-db`**: A MySQL 8.0 relational database for robust data
-    persistence.
+| Service | Image | Ports | Persistent Volume |
+| --- | --- | --- | --- |
+| `zabbix-db` | `mysql:8.0` | Internal | `./zbx_db_data:/var/lib/mysql` |
+| `zabbix-server` | `zabbix/zabbix-server-mysql:ubuntu-6.4-latest` | `10051:10051` | `./zbx_snmptraps:/var/lib/zabbix/snmptraps` |
+| `zabbix-web` | `zabbix/zabbix-web-apache-mysql:ubuntu-6.4-latest` | `80:8080`, `443:8443` | None |
 
----
+## Environment Files
 
-## Deployment guide
+Service settings are separated into three environment files:
 
-Follow these steps to deploy the stack on an Ubuntu-based AWS EC2 instance.
+- [`.env_db_mysql`](.env_db_mysql): MySQL database name, user, and passwords.
+- [`.env_srv`](.env_srv): Zabbix server tuning (`ZBX_CACHESIZE`, `ZBX_STARTPOLLERS`).
+- [`.env_web`](.env_web): Web interface settings (`ZBX_SERVER_HOST`, `ZBX_SERVER_PORT`, `ZBX_SERVER_NAME`, `PHP_TZ`).
 
-1.  **Install Docker and Docker Compose**: Update your package list and install
-    the container engine:
-    ```bash
-    sudo apt update && sudo apt install docker.io docker-compose -y
-    ```
+Update the placeholder passwords in `.env_db_mysql` before exposing the stack on a public instance.
 
-2.  **Launch the stack**: Navigate to this directory and start the containers in
-    detached (background) mode:
-    ```bash
-    docker-compose up -d
-    ```
+## Deployment
 
-3.  **Verify container status**: Ensure all services are healthy and running:
-    ```bash
-    docker ps
-    ```
+Install Docker and Docker Compose on Ubuntu, then launch the stack from this directory:
 
----
+```bash
+sudo apt update && sudo apt install docker.io docker-compose -y
+docker-compose up -d
+```
 
-## Configuration and security
+Verify that all three containers are running:
 
-Environment variables are decoupled from the main compose file using dedicated
-`.env` files to protect sensitive credentials and simplify configuration.
+```bash
+docker ps
+```
 
-*   **.env_db_mysql**: Database credentials and root passwords.
-*   **.env_srv**: Backend server parameters (cache sizes, timeout, etc.).
-*   **.env_web**: Frontend settings (PHP Timezone, Server display name).
+## Web Interface Access
 
----
-
-## Accessing the interface
-
-Once the deployment is finalized, the Zabbix web interface is accessible via the
-public IP of your AWS instance:
-
-*   **URL**: `http://<AWS_PUBLIC_IP>:80`
-*   **Default credentials**:
-    *   **Login**: `Admin`
-    *   **Password**: `zabbix`
-
-Authored by Youssef Fellah.
-Developed for the Engineering Cycle - Mundiapolis University.
+- **URL**: `http://<AWS_PUBLIC_IP>:80`
+- **Default login**: `Admin` / `zabbix`
